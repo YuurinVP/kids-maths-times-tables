@@ -665,6 +665,14 @@ const LANGS = {
   en: { name: ['英文', '英文', 'English'], tag: 'en-GB', test: v => /^en/i.test(v.lang) },
 };
 let voices = [];
+/* 國語優先用台灣語音；有「自然」語音就先用。沒有台灣語音才用其他國語語音 */
+const isTW = v => /^(zh|cmn)([-_]Hant)?[-_]TW/i.test(v.lang);
+function voiceFor(lang) {
+  const found = voices.filter(LANGS[lang].test);
+  if (lang !== 'cmn') return found[0];
+  const tw = found.filter(isTW);
+  return tw.find(v => /natural|online|neural/i.test(v.name)) || tw[0] || found[0];
+}
 if (synth) {
   const read = () => { voices = synth.getVoices(); };
   read();
@@ -686,7 +694,7 @@ function speak(text, manual = false) {
   }
   return new Promise(done => {
     synth.cancel();
-    const u = utter = new SpeechSynthesisUtterance(text), v = (D.settings.lang === 'sc' && lang === 'cmn' && voices.find(x => /^zh[-_]CN/i.test(x.lang))) || voices.find(LANGS[lang].test);
+    const u = utter = new SpeechSynthesisUtterance(text), v = voiceFor(lang);
     u.lang = v ? v.lang : LANGS[lang].tag; if (v) u.voice = v;
     u.rate = .92; u.onend = u.onerror = () => done();
     setTimeout(() => { if (utter === u) synth.speak(u); else done(); }, 50);
@@ -704,7 +712,8 @@ function sayQuestion(q) {
 const isTFirst = q => (D.settings.order === 'first') !== !!q.flip;
 function sayAnswer(t, n, flip) {
   const [a, b] = pair(t, n, flip);
-  return D.settings.voice === 'en' ? `${a} times ${b} is ${t * n}` : rhyme(a, b);
+  if (D.settings.voice === 'en') return `${a} times ${b} is ${t * n}`;
+  return D.settings.voice === 'cmn' ? rhyme(a, b).replace('如', '得') : rhyme(a, b);      // 國語口訣讀「得」，畫面和廣東話用「如」
 }
 
 /* ═════════ 6. 圖示 ═════════ */
@@ -1190,7 +1199,7 @@ function viewSettings() {
     <div class="set-row"><h3>語言 · Language</h3>${seg('lang', s.lang, [['tc', '繁體中文'], ['sc', '简体中文'], ['en', 'English']])}</div>
     <div class="set-row"><h3>${tr('朗讀語言', '朗读语言', 'Read aloud')}</h3>${seg('voice', s.voice, voiceOpts)}
       ${bad ? `<p class="warn note">${synth ? tr(`這部裝置沒有${v}語音，所以不會讀出題目。可以在裝置的系統設定加入語音，或選其他語言。`, `这部设备没有${v}语音，所以不会读出题目。可以在设备的系统设置加入语音，或选其他语言。`, `This device has no ${v} voice, so questions will not be read aloud. You can add one in the system settings.`) : tr('這個瀏覽器不支援朗讀。', '这个浏览器不支持朗读。', 'This browser cannot read aloud.')}</p>`
-        : s.voice === 'off' ? '' : `<button class="btn" id="voice-test" data-act="voice-test" style="margin-top:10px">${tr('試聽', '试听', 'Test voice')}</button>`}</div>
+        : s.voice === 'off' ? '' : `${s.voice === 'cmn' && voices.length && !voices.some(isTW) ? `<p class="warn note">${tr('這部裝置沒有台灣國語語音，會改用其他國語語音。可以在裝置的系統設定加入「中文（台灣）」語音。', '这部设备没有台湾国语语音，会改用其他普通话语音。可以在设备的系统设置加入“中文（台湾）”语音。', '')}</p>` : ''}<button class="btn" id="voice-test" data-act="voice-test" style="margin-top:10px">${tr('試聽', '试听', 'Test voice')}</button>`}</div>
     <div class="set-row"><label class="switch"><input type="checkbox" id="autoRead" ${s.autoRead ? 'checked' : ''}><i></i>${tr('自動讀出題目和答案', '自动读出题目和答案', 'Read questions and answers automatically')}</label><br>
       <label class="switch"><input type="checkbox" id="sfx" ${s.sfx ? 'checked' : ''}><i></i>${tr('答對答錯音效', '答对答错音效', 'Right and wrong sounds')}</label></div>
     <div class="set-row"><h3>${tr('每組乘到多少', '每组乘到多少', 'Tables go up to')}</h3>${seg('max', s.max, [10, 12].map(n => [n, tr(`乘到 ${n}`, `乘到 ${n}`, `× ${n}`)]))}</div>
